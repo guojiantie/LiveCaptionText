@@ -102,6 +102,7 @@ internal sealed class LiveCaptionText : Window
     const int ToggleHotkey = 0x4C43;
     const int KeyT = 0x54;
     const ushort MenuMaskKey = 0xE8; // Unassigned virtual key.
+    const ushort MediaPlayPauseKey = 0xB3;
     const uint KeyboardInputType = 1;
     const uint KeyUpFlag = 2;
     const int ToolWindow = 0x00000080;
@@ -115,6 +116,11 @@ internal sealed class LiveCaptionText : Window
     {
         new Input { Type = KeyboardInputType, Data = new InputData { Keyboard = new KeyboardInput { Key = MenuMaskKey } } },
         new Input { Type = KeyboardInputType, Data = new InputData { Keyboard = new KeyboardInput { Key = MenuMaskKey, Flags = KeyUpFlag } } }
+    };
+    static readonly Input[] MediaPlayPauseInputs =
+    {
+        new Input { Type = KeyboardInputType, Data = new InputData { Keyboard = new KeyboardInput { Key = MediaPlayPauseKey } } },
+        new Input { Type = KeyboardInputType, Data = new InputData { Keyboard = new KeyboardInput { Key = MediaPlayPauseKey, Flags = KeyUpFlag } } }
     };
     static readonly PropertyCondition CaptionText = new PropertyCondition(
         AutomationElement.AutomationIdProperty, "CaptionsTextBlock");
@@ -193,6 +199,8 @@ internal sealed class LiveCaptionText : Window
     readonly IntPtr source;
     readonly NativeRect original;
     readonly TextBlock text;
+    readonly CaptionWordLookup wordLookup;
+    Point? playbackPress;
     readonly string settingsPath;
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
     readonly DispatcherTimer taskbarTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
@@ -283,7 +291,40 @@ internal sealed class LiveCaptionText : Window
             }
         };
         Content = text;
-        MouseLeftButtonDown += delegate { if (!docked) DragMove(); };
+        wordLookup = new CaptionWordLookup(text, delegate { return KeyDownNow(0x10); });
+        MouseLeftButtonDown += (sender, e) =>
+        {
+            Point point = e.GetPosition(text);
+            if (docked && !IsCaptionTextAt(point)) return;
+            if (!CaptureMouse()) return;
+            playbackPress = point;
+            e.Handled = true;
+        };
+        MouseMove += (sender, e) =>
+        {
+            if (!playbackPress.HasValue) return;
+            Vector delta = e.GetPosition(text) - playbackPress.Value;
+            if (!ExceedsClickThreshold(delta)) return;
+            ReleaseMouseCapture();
+            if (!docked && e.LeftButton == System.Windows.Input.MouseButtonState.Pressed)
+                DragMove();
+        };
+        MouseLeftButtonUp += (sender, e) =>
+        {
+            if (!playbackPress.HasValue) return;
+            Point point = e.GetPosition(text);
+            bool click = !ExceedsClickThreshold(point - playbackPress.Value) && IsCaptionTextAt(point);
+            ReleaseMouseCapture();
+            if (click)
+                SendInput((uint)MediaPlayPauseInputs.Length, MediaPlayPauseInputs, InputSize);
+            e.Handled = true;
+        };
+        LostMouseCapture += delegate { playbackPress = null; };
+        text.MouseUp += (sender, e) =>
+        {
+            if (e.ChangedButton == System.Windows.Input.MouseButton.Middle)
+                e.Handled = wordLookup.ShowClickedWord(e.GetPosition(text));
+        };
         KeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
         {
             if (e.Key == System.Windows.Input.Key.Escape) Close();
@@ -841,10 +882,22 @@ internal sealed class LiveCaptionText : Window
         return !IsWindow(source);
     }
 
+    bool IsCaptionTextAt(Point point)
+    {
+        return !String.IsNullOrEmpty(text.Text) && text.GetPositionFromPoint(point, false) != null;
+    }
+
+    static bool ExceedsClickThreshold(Vector delta)
+    {
+        return Math.Abs(delta.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+            Math.Abs(delta.Y) >= SystemParameters.MinimumVerticalDragDistance;
+    }
+
     void Finish(bool closeSource)
     {
         if (restored) return;
         restored = true;
+        wordLookup.Dispose();
         if (hotkeyRegistered) UnregisterHotKey(overlayHandle, ToggleHotkey);
         if (keyboardHook != IntPtr.Zero) UnhookWindowsHookEx(keyboardHook);
         if (windowSource != null && !windowSource.IsDisposed) windowSource.RemoveHook(HandleHotkeyMessage);

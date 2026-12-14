@@ -18,6 +18,8 @@ LiveCaptionText 将 Windows 11 实时字幕显示为纯文字浮层。可以把�
 | 显示位置 | 浮动窗口，或 Windows 屏幕 1、屏幕 2 的任务栏左侧与右侧。 |
 | 字幕样式 | 选择已安装字体，设置 12–48 px 字号、1–6 行、300–1500 px 字幕宽度和 10%–100% 不透明度。 |
 | 字幕滚动 | 文字从固定左边缘向右续写。超出显示行数时，移除最旧的一整行。 |
+| 离线查词 | 按住 Shift 悬停英文单词，或单击鼠标中键查看中文释义。中键释义保留约 5 秒。 |
+| 媒体控制 | 左键单击字幕文字，向 Windows 发送媒体播放／暂停键。播放软件需要支持系统媒体键。 |
 | 保持置顶 | 默认开启。任务栏盖住字幕时，工具恢复浮层的层级，焦点留在当前窗口。 |
 | 保存设置 | 更改后写入当前用户配置。下次启动恢复位置、行数、字体、字号、宽度、不透明度和置顶状态。 |
 
@@ -42,4 +44,5 @@ LiveCaptionText 将 Windows 11 实时字幕显示为纯文字浮层。可以把�
 - [LiveCaptionText.cs](./LiveCaptionText.cs) 包含界面、字幕读取、任务栏布局和设置保存。
 - [LiveCaptionOpacity.cs](./LiveCaptionOpacity.cs) 提供查找原字幕窗口所用的 Win32 代码。
 - [LiveCaptionText.ico](./LiveCaptionText.ico) 是嵌入 EXE 的应用图标。
+- [CaptionWordLookup.cs](./CaptionWordLookup.cs) 实现悬停查词。离线词库来自 [ECDICT](https://github.com/skywind3000/ECDICT)，许可见 [ECDICT-LICENSE.txt](./ECDICT-LICENSE.txt)。
 - [SHA256SUMS.txt](./SHA256SUMS.txt) 提供随仓库分发的 EXE 校验值。

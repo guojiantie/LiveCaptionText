@@ -10,10 +10,13 @@ $compilerOptions = @(
     '/nologo', '/target:winexe', '/platform:x64', '/main:LiveCaptionText'
     "/out:$(Join-Path $output 'LiveCaptionText.exe')", "/lib:$wpf"
     "/win32icon:$(Join-Path $PSScriptRoot 'LiveCaptionText.ico')"
+    "/resource:$(Join-Path $PSScriptRoot 'CaptionDictionary.tsv.gz'),CaptionDictionary.tsv.gz"
+    "/resource:$(Join-Path $PSScriptRoot 'ECDICT-LICENSE.txt'),ECDICT-LICENSE.txt"
     '/r:WindowsBase.dll', '/r:PresentationCore.dll', '/r:PresentationFramework.dll'
     '/r:UIAutomationClient.dll', '/r:UIAutomationTypes.dll', '/r:System.Xaml.dll'
     (Join-Path $PSScriptRoot 'LiveCaptionText.cs')
     (Join-Path $PSScriptRoot 'LiveCaptionOpacity.cs')
+    (Join-Path $PSScriptRoot 'CaptionWordLookup.cs')
 )
 
 & $compiler @compilerOptions
