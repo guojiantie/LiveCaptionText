@@ -17,6 +17,7 @@ $compilerOptions = @(
     (Join-Path $PSScriptRoot 'LiveCaptionText.cs')
     (Join-Path $PSScriptRoot 'LiveCaptionOpacity.cs')
     (Join-Path $PSScriptRoot 'CaptionWordLookup.cs')
+    (Join-Path $PSScriptRoot 'CaptionTranscript.cs')
 )
 
 & $compiler @compilerOptions

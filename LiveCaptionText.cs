@@ -230,16 +230,22 @@ internal sealed class LiveCaptionText : Window
     bool settingsErrorReported;
     bool restored;
     string latestCaption = "";
+    readonly CaptionTranscript transcript = new CaptionTranscript();
+    readonly string transcriptPath;
+    bool skipInitialCaption;
     string lastLayoutCaption;
     double lastLayoutWidth;
     double lastLayoutFont;
     FontFamily lastLayoutFamily;
     int lastLayoutLines;
 
-    LiveCaptionText(IntPtr source, string settingsPath)
+    LiveCaptionText(IntPtr source, string settingsPath, bool reusedSource)
     {
         this.source = source;
         this.settingsPath = settingsPath;
+        skipInitialCaption = reusedSource;
+        transcriptPath = Path.Combine(Path.GetDirectoryName(settingsPath), "Transcripts",
+            "字幕-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + ".txt");
         var settings = Settings.Load(settingsPath);
         screenNumber = settings.Screen;
         rightSide = settings.RightSide;
@@ -407,6 +413,9 @@ internal sealed class LiveCaptionText : Window
         visibilityOption = new MenuItem { Header = "隐藏字幕（Win + T）" };
         visibilityOption.Click += delegate { ToggleVisibility(); };
         menu.Items.Add(visibilityOption);
+        var openTranscript = new MenuItem { Header = "打开本次字幕（TXT）" };
+        openTranscript.Click += delegate { OpenTranscript(); };
+        menu.Items.Add(openTranscript);
         menu.Items.Add(new Separator());
         var exit = new MenuItem { Header = "退出并关闭实时字幕" };
         exit.Click += delegate { Close(); };
@@ -815,9 +824,10 @@ internal sealed class LiveCaptionText : Window
         return AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants, CaptionText);
     }
 
-    static IntPtr OpenCaptionWindow()
+    static IntPtr OpenCaptionWindow(out bool reusedSource)
     {
         IntPtr window = LiveCaptionOpacity.TryFindCaptionWindow();
+        reusedSource = window != IntPtr.Zero;
         if (window == IntPtr.Zero)
         {
             string executable = Path.Combine(Environment.SystemDirectory, "LiveCaptions.exe");
@@ -860,6 +870,8 @@ internal sealed class LiveCaptionText : Window
             if (caption == null) caption = FindCaption(source);
             if (caption == null) return;
             string value = (caption.Current.Name ?? "").Trim();
+            transcript.Observe(value, skipInitialCaption);
+            skipInitialCaption = false;
             if (latestCaption != value)
             {
                 latestCaption = value;
@@ -869,6 +881,21 @@ internal sealed class LiveCaptionText : Window
         catch (ElementNotAvailableException) { caption = null; }
         catch (COMException) { caption = null; }
         catch (InvalidOperationException) { caption = null; }
+    }
+
+    void OpenTranscript()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(transcriptPath));
+            File.WriteAllText(transcriptPath, transcript.GetText(), new System.Text.UTF8Encoding(true));
+            using (Process.Start(new ProcessStartInfo(transcriptPath) { UseShellExecute = true })) { }
+        }
+        catch (Exception error)
+        {
+            MessageBox.Show("无法打开本次字幕 TXT。\n" + error.Message, Title,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     bool CloseSource()
@@ -941,7 +968,9 @@ internal sealed class LiveCaptionText : Window
             {
                 string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "LiveCaptionText", "settings.ini");
-                overlay = new LiveCaptionText(OpenCaptionWindow(), path);
+                bool reusedSource;
+                IntPtr source = OpenCaptionWindow(out reusedSource);
+                overlay = new LiveCaptionText(source, path, reusedSource);
                 overlay.Closed += delegate { overlay.Finish(true); };
                 new Application().Run(overlay);
             }

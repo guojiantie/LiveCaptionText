@@ -29,7 +29,9 @@ internal sealed class CaptionWordLookup : IDisposable
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
     Task<Dictionary<string, string>> dictionary;
     string shownWord;
+    bool shownFromClick;
     string clickedWord;
+    double clickedX;
     long clickExpires;
     static readonly long ClickDuration = System.Diagnostics.Stopwatch.Frequency * 5;
 
@@ -44,6 +46,7 @@ internal sealed class CaptionWordLookup : IDisposable
             StaysOpen = true,
             Placement = PlacementMode.Mouse,
             PlacementTarget = caption,
+            CustomPopupPlacementCallback = PlaceClickedPopup,
             Child = new Border
             {
                 Background = new SolidColorBrush(Color.FromRgb(27, 33, 43)),
@@ -70,11 +73,23 @@ internal sealed class CaptionWordLookup : IDisposable
     {
         clickedWord = WordAtPoint(caption, point);
         if (clickedWord == null) return false;
+        clickedX = point.X;
         clickExpires = System.Diagnostics.Stopwatch.GetTimestamp() + ClickDuration;
         Hide();
         timer.Start();
         Refresh();
         return true;
+    }
+
+    CustomPopupPlacement[] PlaceClickedPopup(Size popupSize, Size captionSize, Point offset)
+    {
+        const double gap = 10;
+        double left = clickedX - popupSize.Width / 2;
+        return new[]
+        {
+            new CustomPopupPlacement(new Point(left, -popupSize.Height - gap), PopupPrimaryAxis.Horizontal),
+            new CustomPopupPlacement(new Point(left, captionSize.Height + gap), PopupPrimaryAxis.Horizontal)
+        };
     }
 
     void Hide()
@@ -99,7 +114,9 @@ internal sealed class CaptionWordLookup : IDisposable
         if (dictionary == null)
             dictionary = Task.Factory.StartNew<Dictionary<string, string>>(LoadDictionary, System.Threading.CancellationToken.None,
                 TaskCreationOptions.None, TaskScheduler.Default);
-        if (!dictionary.IsCompleted || String.Equals(shownWord, word, StringComparison.OrdinalIgnoreCase))
+        bool fromClick = clickedWord != null;
+        if (!dictionary.IsCompleted || (shownFromClick == fromClick &&
+            String.Equals(shownWord, word, StringComparison.OrdinalIgnoreCase)))
             return;
 
         Hide();
@@ -109,6 +126,8 @@ internal sealed class CaptionWordLookup : IDisposable
             ? translation
             : "离线词典未收录");
         shownWord = word;
+        shownFromClick = fromClick;
+        popup.Placement = fromClick ? PlacementMode.Custom : PlacementMode.Mouse;
         popup.IsOpen = true;
     }
 
