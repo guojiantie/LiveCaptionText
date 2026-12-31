@@ -231,6 +231,12 @@ internal sealed class LiveCaptionText : Window
     bool restored;
     string latestCaption = "";
     readonly CaptionTranscript transcript = new CaptionTranscript();
+    readonly CaptionTranscript displayTranscript = new CaptionTranscript();
+    System.Threading.Tasks.Task<string> captionRead;
+    System.Threading.Tasks.Task<Tuple<Rect, IntPtr>> taskbarRead;
+    Rect lastTaskbarGap = Rect.Empty;
+    int taskbarReadScreen;
+    bool taskbarReadRight;
     readonly string transcriptPath;
     bool skipInitialCaption;
     string lastLayoutCaption;
@@ -288,7 +294,7 @@ internal sealed class LiveCaptionText : Window
             FontSize = fontSize,
             Opacity = opacityPercent / 100.0,
             FontWeight = FontWeights.SemiBold,
-            TextWrapping = TextWrapping.Wrap,
+            TextWrapping = TextWrapping.WrapWithOverflow,
             TextAlignment = TextAlignment.Left,
             Padding = new Thickness(10, 6, 10, 6),
             Effect = new System.Windows.Media.Effects.DropShadowEffect
@@ -326,7 +332,7 @@ internal sealed class LiveCaptionText : Window
             e.Handled = true;
         };
         LostMouseCapture += delegate { playbackPress = null; };
-        text.MouseUp += (sender, e) =>
+        text.MouseDown += (sender, e) =>
         {
             if (e.ChangedButton == System.Windows.Input.MouseButton.Middle)
                 e.Handled = wordLookup.ShowClickedWord(e.GetPosition(text));
@@ -679,7 +685,18 @@ internal sealed class LiveCaptionText : Window
         }
     }
 
-    Rect FindTaskbarGap()
+    static Tuple<Rect, IntPtr> ReadTaskbarGap(int screen, bool right)
+    {
+        IntPtr handle = IntPtr.Zero;
+        Rect gap = Rect.Empty;
+        try { gap = FindTaskbarGap(screen, right, out handle); }
+        catch (ElementNotAvailableException) { }
+        catch (COMException) { }
+        catch (InvalidOperationException) { }
+        return Tuple.Create(gap, handle);
+    }
+
+    static Rect FindTaskbarGap(int screenNumber, bool rightSide, out IntPtr taskbarHandle)
     {
         taskbarHandle = IntPtr.Zero;
         var screens = System.Windows.Forms.Screen.AllScreens;
@@ -752,11 +769,25 @@ internal sealed class LiveCaptionText : Window
             return;
         }
 
-        Rect gap;
-        try { gap = FindTaskbarGap(); }
-        catch (ElementNotAvailableException) { gap = Rect.Empty; }
-        catch (COMException) { gap = Rect.Empty; }
-        catch (InvalidOperationException) { gap = Rect.Empty; }
+        if (taskbarRead != null && taskbarRead.IsCompleted)
+        {
+            if (taskbarReadScreen == screenNumber && taskbarReadRight == rightSide)
+            {
+                var result = taskbarRead.Result;
+                lastTaskbarGap = result.Item1;
+                taskbarHandle = result.Item2;
+            }
+            taskbarRead = null;
+        }
+        if (taskbarReadScreen != screenNumber || taskbarReadRight != rightSide)
+            lastTaskbarGap = Rect.Empty;
+        if (taskbarRead == null)
+        {
+            int screen = taskbarReadScreen = screenNumber;
+            bool right = taskbarReadRight = rightSide;
+            taskbarRead = System.Threading.Tasks.Task.Run(() => ReadTaskbarGap(screen, right));
+        }
+        Rect gap = lastTaskbarGap;
         if (gap.IsEmpty || gap.Width < 150)
         {
             text.Visibility = Visibility.Collapsed;
@@ -797,7 +828,7 @@ internal sealed class LiveCaptionText : Window
         lastLayoutFont = text.FontSize;
         lastLayoutFamily = text.FontFamily;
         lastLayoutLines = visibleLines;
-        string value = latestCaption;
+        string value = System.Text.RegularExpressions.Regex.Replace(displayTranscript.GetTail(4096), @"\s+", " ").Trim();
         if (value.Length != 0)
         {
             var measure = new TextBlock
@@ -818,6 +849,7 @@ internal sealed class LiveCaptionText : Window
         }
         if (text.Text != value) text.Text = value;
     }
+
 
     static AutomationElement FindCaption(IntPtr window)
     {
@@ -865,22 +897,31 @@ internal sealed class LiveCaptionText : Window
             return;
         }
 
+        if (captionRead != null && !captionRead.IsCompleted) return;
+        string value = captionRead == null ? null : captionRead.Result;
+        captionRead = System.Threading.Tasks.Task.Run(() => ReadCaptionText());
+        if (value == null) return;
+        transcript.Observe(value, skipInitialCaption);
+        skipInitialCaption = false;
+        if (latestCaption != value)
+        {
+            latestCaption = value;
+            displayTranscript.Observe(System.Text.RegularExpressions.Regex.Replace(value, @"\s+", " "));
+            RenderCaption();
+        }
+    }
+
+    string ReadCaptionText()
+    {
         try
         {
             if (caption == null) caption = FindCaption(source);
-            if (caption == null) return;
-            string value = (caption.Current.Name ?? "").Trim();
-            transcript.Observe(value, skipInitialCaption);
-            skipInitialCaption = false;
-            if (latestCaption != value)
-            {
-                latestCaption = value;
-                RenderCaption();
-            }
+            return caption == null ? null : (caption.Current.Name ?? "").Trim();
         }
         catch (ElementNotAvailableException) { caption = null; }
         catch (COMException) { caption = null; }
         catch (InvalidOperationException) { caption = null; }
+        return null;
     }
 
     void OpenTranscript()

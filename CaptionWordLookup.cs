@@ -27,9 +27,12 @@ internal sealed class CaptionWordLookup : IDisposable
     };
     readonly Popup popup;
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
-    Task<Dictionary<string, string>> dictionary;
+    readonly Task<Dictionary<string, string>> dictionary =
+        Task.Factory.StartNew<Dictionary<string, string>>(LoadDictionary, System.Threading.CancellationToken.None,
+            TaskCreationOptions.None, TaskScheduler.Default);
     string shownWord;
     bool shownFromClick;
+    bool shownWhileLoading;
     string clickedWord;
     double clickedX;
     long clickExpires;
@@ -111,21 +114,21 @@ internal sealed class CaptionWordLookup : IDisposable
             return;
         }
 
-        if (dictionary == null)
-            dictionary = Task.Factory.StartNew<Dictionary<string, string>>(LoadDictionary, System.Threading.CancellationToken.None,
-                TaskCreationOptions.None, TaskScheduler.Default);
         bool fromClick = clickedWord != null;
-        if (!dictionary.IsCompleted || (shownFromClick == fromClick &&
+        bool loading = !dictionary.IsCompleted;
+        if ((loading && !fromClick) || (shownFromClick == fromClick && shownWhileLoading == loading &&
             String.Equals(shownWord, word, StringComparison.OrdinalIgnoreCase)))
             return;
 
         Hide();
         string translation;
-        meaning.Text = word + "\n" + (dictionary.Status != TaskStatus.RanToCompletion ? "离线词典加载失败" :
+        meaning.Text = word + "\n" + (!dictionary.IsCompleted ? "正在加载词典…" :
+            dictionary.Status != TaskStatus.RanToCompletion ? "离线词典加载失败" :
             dictionary.Result.TryGetValue(word.Replace('’', '\''), out translation)
             ? translation
             : "离线词典未收录");
         shownWord = word;
+        shownWhileLoading = loading;
         shownFromClick = fromClick;
         popup.Placement = fromClick ? PlacementMode.Custom : PlacementMode.Mouse;
         popup.IsOpen = true;
@@ -133,6 +136,7 @@ internal sealed class CaptionWordLookup : IDisposable
 
     internal static string WordAtPoint(TextBlock caption, Point point)
     {
+        if (!caption.IsArrangeValid) caption.UpdateLayout();
         TextPointer caret = caption.GetPositionFromPoint(point, false);
         if (caret == null) return null;
         int index = new TextRange(caption.ContentStart, caret).Text.Length;

@@ -1,1 +1,1 @@
-eabc6331c7018321c64b316d8b568840b508bd4786853efbb4e4bf5aa7e515cf  LiveCaptionText.exe
+2b20ff451dfb8d91963f90538321112165feca4f6e3eb0673f1c83ed1d630d2d  LiveCaptionText.exe

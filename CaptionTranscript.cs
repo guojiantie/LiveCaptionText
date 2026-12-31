@@ -75,4 +75,12 @@ internal sealed class CaptionTranscript
     {
         return completed.ToString() + current.Substring(skip);
     }
+
+    public string GetTail(int length)
+    {
+        int pendingLength = current.Length - skip;
+        if (pendingLength >= length) return current.Substring(current.Length - length);
+        int start = Math.Max(0, completed.Length - (length - pendingLength));
+        return completed.ToString(start, completed.Length - start) + current.Substring(skip);
+    }
 }
